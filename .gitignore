@@ -1,0 +1,32 @@
+# Virtualenv
+.venv/
+venv/
+
+# Python bytecode & cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Cấu hình môi trường (chứa credential DB và đường dẫn máy local)
+.env
+
+# Build artifacts
+build/
+dist/
+*.egg-info/
+
+# Cache của công cụ test / lint / type-check
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Log
+*.log
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db

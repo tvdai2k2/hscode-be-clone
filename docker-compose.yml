@@ -1,0 +1,120 @@
+
+services:
+  # FastAPI backend
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: hs_code_backend:local
+    container_name: hs_code_api
+    env_file:
+      - .env
+    ports:
+      - "8000:8000"
+    depends_on:
+      - redis
+      - postgres
+      - qdrant
+    volumes:
+      # Cache model BGE-M3 (~2.2GB) để không tải lại mỗi lần container được tạo lại
+      - hf_cache:/home/appuser/.cache/huggingface
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    restart: unless-stopped
+
+  # Celery worker
+  worker:
+    image: hs_code_backend:local
+    container_name: hs_code_worker
+    healthcheck:
+      disable: true
+    env_file:
+      - .env
+    depends_on:
+      - redis
+      - postgres
+      - qdrant
+    volumes:
+      - hf_cache:/home/appuser/.cache/huggingface
+      # Dữ liệu danh mục HS Code để chạy job index (chỉ đọc)
+      - ${TARIFF_DATA_DIR:-./data/tariff}:/data/hscode:ro
+    command: celery -A app.workers.celery_app worker --loglevel=info
+    restart: unless-stopped
+
+  # Flower (optional monitoring UI)
+  flower:
+    image: mher/flower:1.2.0
+    container_name: hs_code_flower
+    env_file:
+      - .env
+    ports:
+      - "5555:5555"
+    command: celery --broker=redis://redis:6379/0 flower
+    depends_on:
+      - redis
+    restart: unless-stopped
+
+  # Redis broker/backend for Celery
+  redis:
+    image: redis:7-alpine
+    container_name: hs_code_redis
+    ports:
+      - "6379:6379"
+    restart: unless-stopped
+
+  # PostgreSQL database
+  postgres:
+    image: postgres:16-alpine
+    container_name: hs_code_postgres
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: hs_code_db
+    env_file:
+      - .env
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    restart: unless-stopped
+
+  # Qdrant vector store
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: hs_code_qdrant
+    ports:
+      - "6333:6333"
+    volumes:
+      - qdrant_storage:/qdrant/storage
+    restart: unless-stopped
+
+  # OpenSearch - keyword/BM25 search cho hybrid retrieval
+  opensearch:
+    image: opensearchproject/opensearch:2.15.0
+    container_name: hs_code_opensearch
+    environment:
+      discovery.type: single-node
+      plugins.security.disabled: "true"
+      OPENSEARCH_INITIAL_ADMIN_PASSWORD: "HsCode@2026Dev"
+      OPENSEARCH_JAVA_OPTS: "-Xms512m -Xmx512m"
+    ports:
+      - "9200:9200"
+    volumes:
+      - opensearch_data:/usr/share/opensearch/data
+    restart: unless-stopped
+
+  # Ollama - self-host Gemma cho bước generate/explain (LLM_BASE_URL)
+  ollama:
+    image: ollama/ollama:latest
+    container_name: hs_code_ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  qdrant_storage:
+  ollama_data:
+  opensearch_data:
+  hf_cache:
